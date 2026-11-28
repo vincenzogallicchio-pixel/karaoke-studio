@@ -188,9 +188,11 @@ app.post('/api/import', wrap(async (req, res) => {
   await fsp.mkdir(dir, { recursive: true });
   const args = ['--no-playlist', '--restrict-filenames', '-o', path.join(dir, 'source.%(ext)s'),
     '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'it.*,en.*,orig', '--sub-format', 'vtt', '--convert-subs', 'vtt',
-    '--max-filesize', `${MAX_UPLOAD_MB}M`];
+    '--max-filesize', `${MAX_UPLOAD_MB}M`,
+    // YouTube needs a JS runtime to unlock the real audio/video formats: use this Node binary
+    '--js-runtimes', `node:${process.execPath}`, '--remote-components', 'ejs:github'];
   if (mode === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
-  else args.push('-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4');
+  else args.push('-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/bv*[height<=720]+ba/b[height<=720]/bv*+ba/b', '--merge-output-format', 'mp4');
   // YouTube often blocks cloud servers: pass the user's browser cookies if available.
   // Copy to a temp file because yt-dlp rewrites the cookie file and secret files are read-only.
   const cookieSrc = cookieFiles().find(f => fs.existsSync(f));
@@ -202,6 +204,9 @@ app.post('/api/import', wrap(async (req, res) => {
   } catch (e) {
     await fsp.rm(dir, { recursive: true, force: true });
     const msg = e.message.split('\n').filter(l => /ERROR/.test(l)).join(' ');
+    if (/Requested format is not available/i.test(msg)) {
+      throw Object.assign(new Error('YouTube non ha fornito i formati audio/video (blocco anti-bot parziale). Riprova tra qualche minuto, aggiorna i cookie, oppure scarica il file e caricalo.'), { status: 502 });
+    }
     if (/not a bot|Sign in to confirm/i.test(msg)) {
       throw Object.assign(new Error(cookieSrc
         ? 'YouTube blocca il server anche con i cookie: esportali di nuovo (scadono) oppure carica il file a mano.'
