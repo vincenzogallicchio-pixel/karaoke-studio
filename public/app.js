@@ -1,4 +1,5 @@
 import { PitchPlayer, renderMp3 } from './engine.js';
+import { recordKaraoke } from './karaoke-video.js';
 // Karaoke Studio - frontend (vanilla JS, no build step)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -126,6 +127,7 @@ const audio = new PitchPlayer(), video = $('#video');
 let song = null, lyrics = [], timed = [], tapIndex = 0, saveTimer, raf;
 
 function closeSong() {
+  recording?.cancel();
   audio.pause(); video.pause(); cancelAnimationFrame(raf); song = null;
 }
 
@@ -207,16 +209,46 @@ function exportMp4() {
   toast('Preparo l\'MP4 sul server: può richiedere qualche minuto, il download partirà da solo', false);
   location.href = `/api/songs/${song.id}/export?format=mp4&semitones=${n}`;
 }
+let recording = null;
+async function exportVideo() {
+  if (!audio.buffer) return toast('Audio non ancora caricato', true);
+  rebuildTimed();
+  if (!timed.length && !confirm('Il testo non è sincronizzato: il video non mostrerà le parole. Continuare?')) return;
+  const n = +$('#key').value;
+  const btn = $('#exp-video');
+  try {
+    recording = recordKaraoke({
+      player: audio, timed, videoEl: song.hasVideo ? video : null,
+      meta: { title: song.title, artist: song.artist, semis: n },
+      onProgress: p => ($('#rec-text').textContent = `Registrazione video ${Math.round(p * 100)}% · tieni questa scheda aperta e in primo piano`),
+    });
+  } catch (e) { return toast(e.message, true); }
+  btn.disabled = true;
+  $('#rec-bar').hidden = false;
+  $('#stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  try {
+    const { blob, ext } = await recording.promise;
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: exportName(n, ext) });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+    toast(ext === 'mp4' ? 'Video MP4 pronto ✓' : 'Video pronto ✓ (formato WebM: il tuo browser non registra MP4)');
+  } catch (e) { if (e.message !== 'Annullato') toast('Export video non riuscito: ' + e.message, true); }
+  recording = null;
+  btn.disabled = false;
+  $('#rec-bar').hidden = true;
+}
+$('#exp-video').onclick = exportVideo;
+$('#rec-stop').onclick = () => recording?.cancel();
 $('#exp-mp3').onclick = exportMp3;
 $('#exp-mp4').onclick = exportMp4;
 
 // --- transport
-const togglePlay = () => (audio.paused ? audio.play() : audio.pause());
+const togglePlay = () => { if (recording) return; audio.paused ? audio.play() : audio.pause(); };
 $('#btn-play').onclick = togglePlay;
 audio.addEventListener('play', () => { $('#btn-play').textContent = '❚❚'; if (song?.hasVideo) video.play().catch(() => {}); });
 audio.addEventListener('pause', () => { $('#btn-play').textContent = '▶'; video.pause(); });
 audio.addEventListener('seeked', () => { if (song?.hasVideo) video.currentTime = audio.currentTime; });
-$('#seek').addEventListener('input', e => { if (audio.duration) audio.currentTime = (e.target.value / 1000) * audio.duration; });
+$('#seek').addEventListener('input', e => { if (audio.duration && !recording) audio.currentTime = (e.target.value / 1000) * audio.duration; });
 $('#vol').addEventListener('input', e => (audio.volume = e.target.value));
 $('#btn-fs').onclick = () => (document.fullscreenElement ? document.exitFullscreen() : $('#stage').requestFullscreen());
 
@@ -378,7 +410,7 @@ function save(patch) {
 
 // --- keyboard
 document.addEventListener('keydown', e => {
-  if (!song) return;
+  if (!song || recording) return;
   const typing = /INPUT|TEXTAREA/.test(document.activeElement.tagName) && document.activeElement.type !== 'range';
   if (typing) return;
   if (e.code === 'Space') { e.preventDefault(); togglePlay(); }

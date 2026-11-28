@@ -92,8 +92,16 @@ export class PitchPlayer extends EventTarget {
     this._startPos = this._pos;
     this._startCtx = this.ctx.currentTime + BUF / this.ctx.sampleRate;
     this.node.connect(this.gain);
+    if (this.recDest) this.node.connect(this.recDest);
     this.paused = false;
     this.dispatchEvent(new Event('play'));
+  }
+
+  // Audio stream for recording (independent from the volume slider)
+  recordStream() {
+    this._ensureCtx();
+    if (!this.recDest) this.recDest = this.ctx.createMediaStreamDestination();
+    return this.recDest.stream;
   }
 
   pause() {
