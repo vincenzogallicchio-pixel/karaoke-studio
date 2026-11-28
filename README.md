@@ -1,3 +1,13 @@
+---
+title: Karaoke Studio
+emoji: 🎤
+colorFrom: pink
+colorTo: purple
+sdk: docker
+app_port: 3000
+pinned: false
+---
+
 # 🎤 Karaoke Studio
 
 Webapp karaoke self-hosted: importa un brano (link o file), scrivi e sincronizza il testo, cambia tonalità ed esporta il file modificato.
@@ -35,6 +45,14 @@ I brani vengono salvati nel volume `/data`.
 
 ## Hosting
 Serve un server con disco persistente (niente hosting "serverless"): ad es. Railway, Render (con disco), Fly.io (volume) o una VPS (Hetzner, DigitalOcean) con Docker. Nessun database necessario: ogni brano è una cartella con `meta.json` e i file audio.
+
+## Deploy gratuito su Hugging Face Spaces
+1. Crea uno Space su huggingface.co/new-space con SDK **Docker** (template *Blank*), nome `karaoke-studio`.
+2. Crea un token con permesso *Write* su huggingface.co/settings/tokens.
+3. Nel repository GitHub, in *Settings → Secrets and variables → Actions*, aggiungi il secret `HF_TOKEN` (il token) e la variabile `HF_SPACE` (es. `tuonome/karaoke-studio`).
+4. A ogni push su `main` la GitHub Action `.github/workflows/hf-deploy.yml` aggiorna lo Space.
+
+Nota: sul piano gratuito i brani si cancellano quando lo Space si riavvia.
 
 ## Nota legale
 Scaricare da YouTube può violare i Termini di servizio della piattaforma e il diritto d'autore. Usa l'import da link solo per contenuti di cui hai i diritti o che sono distribuiti con licenza libera.
