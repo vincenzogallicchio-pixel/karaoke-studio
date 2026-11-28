@@ -13,7 +13,7 @@ jobs:
       - name: Push allo Space
         env:
           HF_TOKEN: ${{ secrets.HF_TOKEN }}
-          HF_SPACE: ${{ vars.HF_SPACE }}
+          HF_SPACE: ${{ vars.HF_SPACE || 'vincenzogall/karaoke-studio' }}
         run: |
           if [ -z "$HF_TOKEN" ] || [ -z "$HF_SPACE" ]; then echo "Configura HF_TOKEN (secret) e HF_SPACE (variabile)"; exit 1; fi
           git push --force "https://user:${HF_TOKEN}@huggingface.co/spaces/${HF_SPACE}" HEAD:main
