@@ -79,7 +79,7 @@ function pitchFilter(semis) {
   if (!semis) return null;
   const ratio = Math.pow(2, semis / 12).toFixed(6);
   // rubberband keeps tempo while shifting pitch; formant preservation keeps voices natural
-  return `rubberband=pitch=${ratio}:formant=preserved:pitchq=quality`;
+  return `rubberband=pitch=${ratio}:formant=preserved`;
 }
 
 // Build (and cache) an mp3 preview of the audio at a given key shift.

@@ -1,3 +1,4 @@
+import { PitchPlayer, renderMp3 } from './engine.js';
 // Karaoke Studio - frontend (vanilla JS, no build step)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -121,7 +122,7 @@ const dropEl = $('#drop');
 dropEl.addEventListener('drop', e => uploadFile(e.dataTransfer.files[0]));
 
 // ---------------- Studio ----------------
-const audio = $('#audio'), video = $('#video');
+const audio = new PitchPlayer(), video = $('#video');
 let song = null, lyrics = [], timed = [], tapIndex = 0, saveTimer, raf;
 
 function closeSong() {
@@ -142,7 +143,7 @@ async function openSong(id) {
   $('#exp-mp4').hidden = !song.hasVideo;
   $('#exp-lrc').href = `/api/songs/${id}/lrc`;
   setKeyUI(song.semitones || 0);
-  loadAudio(song.semitones || 0, 0, false);
+  loadAudio(song.semitones || 0);
   resetTapIndex();
   renderLines();
   $('#save-state').textContent = '';
@@ -150,18 +151,21 @@ async function openSong(id) {
   loop();
 }
 
-// --- audio / pitch
-function loadAudio(semis, at, play) {
+// --- audio / pitch (real-time in the browser: changing key is instant)
+let loadToken = 0;
+async function loadAudio(semis) {
+  const my = ++loadToken;
   $('#busy').hidden = false;
-  $('#busy-text').textContent = semis ? `Cambio tonalità (${semis > 0 ? '+' : ''}${semis})…` : 'Caricamento…';
-  audio.src = `/api/songs/${song.id}/audio?semitones=${semis}`;
-  audio.onloadedmetadata = () => {
-    audio.currentTime = at;
-    $('#busy').hidden = true;
+  $('#busy-text').textContent = 'Caricamento audio…';
+  audio.semitones = semis;
+  try {
+    await audio.load([`/api/songs/${song.id}/media`, `/api/songs/${song.id}/audio?semitones=0`]);
+    if (my !== loadToken) return;
     $('#t-dur').textContent = fmtShort(audio.duration);
-    if (play) audio.play();
-  };
-  audio.onerror = () => { $('#busy').hidden = true; toast('Errore nel caricamento audio', true); };
+  } catch (e) {
+    if (my === loadToken) toast('Errore nel caricamento audio', true);
+  }
+  if (my === loadToken) $('#busy').hidden = true;
 }
 let keyTimer;
 function setKeyUI(n) {
@@ -171,26 +175,40 @@ function setKeyUI(n) {
 function changeKey(n) {
   n = Math.max(-12, Math.min(12, n));
   setKeyUI(n);
+  audio.semitones = n; // immediate
+  song.semitones = n;
   clearTimeout(keyTimer);
-  keyTimer = setTimeout(() => {
-    if (n === song.semitones) return;
-    song.semitones = n;
-    loadAudio(n, audio.currentTime || 0, !audio.paused);
-    save({ semitones: n });
-  }, 450);
+  keyTimer = setTimeout(() => save({ semitones: n }), 500);
 }
 $('#key').addEventListener('input', e => changeKey(+e.target.value));
 $('#key-down').onclick = () => changeKey(+$('#key').value - 1);
 $('#key-up').onclick = () => changeKey(+$('#key').value + 1);
 $('#key-reset').onclick = () => changeKey(0);
 
-function exportFile(format) {
-  const n = +$('#key').value;
-  toast(`Preparo il file ${format.toUpperCase()}… il download partirà a breve`);
-  location.href = `/api/songs/${song.id}/export?format=${format}&semitones=${n}`;
+const exportName = (n, ext) => {
+  const base = [song.artist, song.title].filter(Boolean).join(' - ').replace(/[\\/:*?"<>|]+/g, '').trim() || 'brano';
+  return `${base}${n ? ` (${n > 0 ? '+' : ''}${n})` : ''}.${ext}`;
+};
+async function exportMp3() {
+  if (!audio.buffer) return toast('Audio non ancora caricato', true);
+  const n = +$('#key').value, btn = $('#exp-mp3');
+  btn.disabled = true;
+  try {
+    const blob = await renderMp3(audio.buffer, n, p => (btn.textContent = `Esporto… ${Math.round(p * 100)}%`));
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: exportName(n, 'mp3') });
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+    toast('MP3 pronto ✓');
+  } catch (e) { toast('Export non riuscito: ' + e.message, true); }
+  btn.disabled = false; btn.textContent = 'Esporta MP3';
 }
-$('#exp-mp3').onclick = () => exportFile('mp3');
-$('#exp-mp4').onclick = () => exportFile('mp4');
+function exportMp4() {
+  const n = +$('#key').value;
+  toast('Preparo l\'MP4 sul server: può richiedere qualche minuto, il download partirà da solo', false);
+  location.href = `/api/songs/${song.id}/export?format=mp4&semitones=${n}`;
+}
+$('#exp-mp3').onclick = exportMp3;
+$('#exp-mp4').onclick = exportMp4;
 
 // --- transport
 const togglePlay = () => (audio.paused ? audio.play() : audio.pause());
