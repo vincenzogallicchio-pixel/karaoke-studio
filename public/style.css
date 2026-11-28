@@ -218,3 +218,10 @@ input[type=range] { accent-color: var(--accent-2); }
   .studio-head { flex-wrap: wrap; }
   .offset { margin-left: 0; }
 }
+
+.linkbtn { font: inherit; background: none; border: 0; padding: 0; margin-top: 12px; color: var(--muted); cursor: pointer; text-decoration: underline; text-underline-offset: 3px; }
+.linkbtn:hover { color: var(--text); }
+.dialog { border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel); color: var(--text); padding: 0; width: min(520px, calc(100vw - 32px)); box-shadow: var(--shadow); }
+.dialog::backdrop { background: rgba(10, 10, 25, .45); backdrop-filter: blur(3px); }
+.dialog-body { padding: 22px; display: flex; flex-direction: column; gap: 10px; }
+.steps { margin: 0; padding-left: 20px; line-height: 1.8; }

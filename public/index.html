@@ -38,6 +38,7 @@
           </div>
           <button class="btn primary" type="submit">Importa</button>
         </form>
+        <button type="button" class="linkbtn small" id="btn-cookies">🍪 Cookie YouTube: <span id="cookie-state">…</span></button>
       </div>
       <label class="card import-card drop" id="drop">
         <input id="file" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mkv,.mov,.webm" hidden>
@@ -146,6 +147,24 @@
       </section>
     </div>
   </main>
+
+  <dialog id="dlg-cookies" class="dialog">
+    <form method="dialog" class="dialog-body">
+      <h3>🍪 Cookie YouTube</h3>
+      <p class="muted small">YouTube spesso blocca i download dai server cloud. Con i cookie del tuo browser il server si presenta come te.</p>
+      <ol class="small steps">
+        <li>Su Chrome installa l'estensione <b>Get cookies.txt LOCALLY</b>.</li>
+        <li>Apri <b>youtube.com</b> (con l'accesso fatto), clicca l'estensione e poi <b>Export</b>.</li>
+        <li>Carica qui il file <code>cookies.txt</code> scaricato.</li>
+      </ol>
+      <p class="muted small">Consiglio: usa un account Google secondario. I cookie scadono dopo qualche settimana e su Render gratuito si perdono al riavvio.</p>
+      <div class="row">
+        <label class="btn primary">Carica cookies.txt<input type="file" id="cookie-file" accept=".txt" hidden></label>
+        <button type="button" class="btn ghost" id="cookie-del">Rimuovi</button>
+        <button class="btn ghost" value="close">Chiudi</button>
+      </div>
+    </form>
+  </dialog>
 
   <div id="toast" class="toast" hidden></div>
   <script src="app.js" type="module"></script>

@@ -54,5 +54,8 @@ Serve un server con disco persistente (niente hosting "serverless"): ad es. Rail
 
 Nota: sul piano gratuito i brani si cancellano quando lo Space si riavvia.
 
+## Cookie YouTube
+Se YouTube risponde "Sign in to confirm you're not a bot", esporta i cookie del browser (estensione *Get cookies.txt LOCALLY*) e caricali dal link **🍪 Cookie YouTube** nella home. Per renderli permanenti su Render: *Environment → Secret Files* con nome `cookies.txt` (letto da `/etc/secrets/cookies.txt`, oppure dal percorso in `YTDLP_COOKIES_FILE`).
+
 ## Nota legale
 Scaricare da YouTube può violare i Termini di servizio della piattaforma e il diritto d'autore. Usa l'import da link solo per contenuti di cui hai i diritti o che sono distribuiti con licenza libera.

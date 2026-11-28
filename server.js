@@ -191,12 +191,25 @@ app.post('/api/import', wrap(async (req, res) => {
     '--max-filesize', `${MAX_UPLOAD_MB}M`];
   if (mode === 'audio') args.push('-x', '--audio-format', 'mp3', '--audio-quality', '0');
   else args.push('-f', 'bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b', '--merge-output-format', 'mp4');
+  // YouTube often blocks cloud servers: pass the user's browser cookies if available.
+  // Copy to a temp file because yt-dlp rewrites the cookie file and secret files are read-only.
+  const cookieSrc = cookieFiles().find(f => fs.existsSync(f));
+  const cookieTmp = cookieSrc ? path.join(require('os').tmpdir(), `ytc-${id}.txt`) : null;
+  if (cookieSrc) { await fsp.copyFile(cookieSrc, cookieTmp); args.push('--cookies', cookieTmp); }
   args.push(url);
   try {
     await run(YTDLP, args);
   } catch (e) {
     await fsp.rm(dir, { recursive: true, force: true });
-    throw Object.assign(new Error('Download non riuscito: ' + e.message.split('\n').filter(l => /ERROR/.test(l)).join(' ').slice(0, 300)), { status: 502 });
+    const msg = e.message.split('\n').filter(l => /ERROR/.test(l)).join(' ');
+    if (/not a bot|Sign in to confirm/i.test(msg)) {
+      throw Object.assign(new Error(cookieSrc
+        ? 'YouTube blocca il server anche con i cookie: esportali di nuovo (scadono) oppure carica il file a mano.'
+        : 'YouTube blocca il download dal server. Carica i cookie del tuo browser (🍪 Cookie YouTube) e riprova.'), { status: 502, code: 'YT_BOT' });
+    }
+    throw Object.assign(new Error('Download non riuscito: ' + msg.slice(0, 300)), { status: 502 });
+  } finally {
+    if (cookieTmp) fsp.rm(cookieTmp, { force: true }).catch(() => {});
   }
   const files = await fsp.readdir(dir);
   const source = files.find(f => /^source\.[a-z0-9]+$/.test(f));
@@ -209,6 +222,27 @@ app.post('/api/import', wrap(async (req, res) => {
   const meta = { id, title: info.track || info.title || 'Brano importato', artist: info.artist || info.uploader || '', source, origin: url, ...(await probe(path.join(dir, source))), semitones: 0, lyrics, createdAt: new Date().toISOString() };
   await writeMeta(id, meta);
   res.json(meta);
+}));
+
+// ---- YouTube cookies (Netscape cookies.txt) ----
+const COOKIE_FILE = path.join(DATA_DIR, 'cookies.txt');
+const cookieFiles = () => [COOKIE_FILE, process.env.YTDLP_COOKIES_FILE || '/etc/secrets/cookies.txt'];
+app.get('/api/settings/cookies', wrap(async (req, res) => {
+  const f = cookieFiles().find(x => fs.existsSync(x));
+  res.json({ present: !!f, source: f === COOKIE_FILE ? 'app' : f ? 'server' : null });
+}));
+app.post('/api/settings/cookies', express.text({ type: '*/*', limit: '2mb' }), wrap(async (req, res) => {
+  const text = String(req.body || '');
+  if (!/\t(TRUE|FALSE)\t/.test(text) || !/youtube\.com/.test(text)) {
+    throw Object.assign(new Error('Il file non sembra un cookies.txt di YouTube (formato Netscape).'), { status: 400 });
+  }
+  const body = text.startsWith('# Netscape') ? text : '# Netscape HTTP Cookie File\n' + text;
+  await fsp.writeFile(COOKIE_FILE, body, { mode: 0o600 });
+  res.json({ present: true, source: 'app' });
+}));
+app.delete('/api/settings/cookies', wrap(async (req, res) => {
+  await fsp.rm(COOKIE_FILE, { force: true });
+  res.json({ ok: true });
 }));
 
 app.get('/api/songs/:id', wrap(async (req, res) => res.json(await readMeta(req.params.id))));

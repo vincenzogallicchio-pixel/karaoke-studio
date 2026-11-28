@@ -78,9 +78,31 @@ $('#form-url').addEventListener('submit', async e => {
     const s = await api('/api/import', { method: 'POST', body: JSON.stringify({ url: $('#url').value, mode }) });
     toast(s.lyrics.length ? `Importato con ${s.lyrics.length} righe di sottotitoli` : 'Importato! Ora aggiungi il testo');
     location.hash = `#/song/${s.id}`;
-  } catch (err) { toast(err.message, true); }
+  } catch (err) {
+    toast(err.message, true);
+    if (/cookie/i.test(err.message)) $('#dlg-cookies').showModal();
+  }
   btn.disabled = false; btn.textContent = 'Importa';
 });
+
+// --- YouTube cookies
+async function refreshCookies() {
+  try {
+    const c = await api('/api/settings/cookies');
+    $('#cookie-state').textContent = c.present ? 'attivi ✓' : 'non impostati';
+  } catch { $('#cookie-state').textContent = '?'; }
+}
+$('#btn-cookies').onclick = () => $('#dlg-cookies').showModal();
+$('#cookie-file').addEventListener('change', async e => {
+  const f = e.target.files[0]; if (!f) return;
+  try {
+    await api('/api/settings/cookies', { method: 'POST', body: await f.text(), headers: { 'Content-Type': 'text/plain' } });
+    toast('Cookie salvati: riprova l\'import'); $('#dlg-cookies').close();
+  } catch (err) { toast(err.message, true); }
+  e.target.value = ''; refreshCookies();
+});
+$('#cookie-del').onclick = async () => { await api('/api/settings/cookies', { method: 'DELETE' }); toast('Cookie rimossi'); refreshCookies(); };
+refreshCookies();
 
 async function uploadFile(file) {
   if (!file) return;
