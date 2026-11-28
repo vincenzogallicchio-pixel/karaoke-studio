@@ -48,6 +48,7 @@ function renderSongs() {
   $('#songs').innerHTML = list.map((s, i) => `
     <article class="card song" data-id="${s.id}">
       <div class="cover" style="background:linear-gradient(135deg,${hues[[...s.id].reduce((a, c) => a + c.charCodeAt(0), 0) % hues.length]})">
+        ${s.hasThumb ? `<img class="thumb" src="/api/songs/${s.id}/thumb" alt="" loading="lazy" onerror="this.remove()">` : ''}
         <span class="badge">${s.hasVideo ? 'VIDEO' : 'AUDIO'}</span>${s.hasVideo ? '🎬' : '🎵'}
       </div>
       <button class="del" title="Elimina" data-del="${s.id}">✕</button>

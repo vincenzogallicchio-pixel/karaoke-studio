@@ -162,7 +162,7 @@ app.get('/api/songs', wrap(async (req, res) => {
   for (const id of ids) {
     try {
       const m = await readMeta(id);
-      songs.push({ id, title: m.title, artist: m.artist, duration: m.duration, hasVideo: m.hasVideo, lines: (m.lyrics || []).length, semitones: m.semitones || 0, updatedAt: m.updatedAt });
+      songs.push({ id, title: m.title, artist: m.artist, duration: m.duration, hasVideo: m.hasVideo, hasThumb: m.hasVideo || fs.existsSync(path.join(SONGS_DIR, id, 'thumb.jpg')), lines: (m.lyrics || []).length, semitones: m.semitones || 0, updatedAt: m.updatedAt });
     } catch { /* skip incomplete */ }
   }
   songs.sort((a, b) => (b.updatedAt || '').localeCompare(a.updatedAt || ''));
@@ -187,6 +187,7 @@ app.post('/api/import', wrap(async (req, res) => {
   const dir = path.join(SONGS_DIR, id);
   await fsp.mkdir(dir, { recursive: true });
   const args = ['--no-playlist', '--restrict-filenames', '-o', path.join(dir, 'source.%(ext)s'),
+    '--write-thumbnail', '--convert-thumbnails', 'jpg', '-o', 'thumbnail:' + path.join(dir, 'thumb.%(ext)s'),
     '--ignore-errors', '--sleep-subtitles', '1', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'it,en,it-orig,en-orig', '--sub-format', 'vtt', '--convert-subs', 'vtt',
     '--max-filesize', `${MAX_UPLOAD_MB}M`,
     // YouTube needs a JS runtime to unlock the real audio/video formats: use this Node binary
@@ -282,6 +283,20 @@ app.get('/api/songs/:id/media', wrap(async (req, res) => {
 }));
 
 // pitch-shifted audio preview
+// cover image: YouTube thumbnail if imported, otherwise a frame from the video (generated once)
+app.get('/api/songs/:id/thumb', wrap(async (req, res) => {
+  const dir = songDir(req.params.id);
+  const out = path.join(dir, 'thumb.jpg');
+  if (!fs.existsSync(out)) {
+    const meta = await readMeta(req.params.id);
+    if (!meta.hasVideo) return res.status(404).end();
+    const at = Math.max(0, Math.min(30, (meta.duration || 0) * 0.15));
+    await run(FFMPEG, ['-y', '-ss', String(at), '-i', path.join(dir, meta.source), '-frames:v', '1', '-vf', 'scale=640:-2', '-q:v', '4', out + '.tmp.jpg']);
+    await fsp.rename(out + '.tmp.jpg', out);
+  }
+  res.set('Cache-Control', 'public, max-age=86400').sendFile(out);
+}));
+
 app.get('/api/songs/:id/audio', wrap(async (req, res) => {
   const file = await ensureAudio(req.params.id, clampSemis(req.query.semitones));
   res.sendFile(file);
