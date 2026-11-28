@@ -25,6 +25,7 @@ app.use(express.json({ limit: '2mb' }));
 // Optional single-password protection (HTTP Basic), useful once online.
 if (APP_PASSWORD) {
   app.use((req, res, next) => {
+    if (req.path === '/healthz') return next(); // health check for the host, no auth
     const h = req.headers.authorization || '';
     const [, b64] = h.split(' ');
     const pass = b64 ? Buffer.from(b64, 'base64').toString().split(':').slice(1).join(':') : '';
@@ -33,6 +34,7 @@ if (APP_PASSWORD) {
   });
 }
 
+app.get('/healthz', (req, res) => res.send('ok'));
 app.use(express.static(path.join(__dirname, 'public')));
 
 // ---------- helpers ----------
@@ -275,4 +277,4 @@ app.get('/api/health', async (req, res) => {
 
 app.use((err, req, res, next) => res.status(err.status || 400).json({ error: err.code === 'LIMIT_FILE_SIZE' ? `File troppo grande (max ${MAX_UPLOAD_MB} MB)` : err.message }));
 
-app.listen(PORT, () => console.log(`Karaoke Studio su http://localhost:${PORT}`));
+app.listen(PORT, '0.0.0.0', () => console.log(`Karaoke Studio su http://localhost:${PORT}`));
