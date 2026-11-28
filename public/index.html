@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Karaoke Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎤</text></svg>">
+</head>
+<body>
+  <header class="topbar">
+    <a class="brand" href="#/">
+      <span class="logo">♪</span> Karaoke <b>Studio</b>
+    </a>
+    <nav>
+      <a href="#/" class="navlink">Libreria</a>
+    </nav>
+  </header>
+
+  <!-- LIBRARY -->
+  <main id="view-library" class="view">
+    <section class="hero">
+      <h1>Il tuo palco, <span class="grad">la tua tonalità.</span></h1>
+      <p>Importa un brano, scrivi e sincronizza il testo, cambia tonalità ed esporta.</p>
+    </section>
+
+    <section class="import-grid">
+      <div class="card import-card">
+        <h3>🔗 Importa da link</h3>
+        <p class="muted small">YouTube o altri siti supportati. Usa solo contenuti di cui hai i diritti.</p>
+        <form id="form-url" class="row">
+          <input id="url" type="url" placeholder="https://www.youtube.com/watch?v=…" required>
+          <div class="seg" role="radiogroup">
+            <label><input type="radio" name="mode" value="video" checked><span>Video</span></label>
+            <label><input type="radio" name="mode" value="audio"><span>MP3</span></label>
+          </div>
+          <button class="btn primary" type="submit">Importa</button>
+        </form>
+      </div>
+      <label class="card import-card drop" id="drop">
+        <input id="file" type="file" accept="audio/*,video/*,.mp3,.m4a,.wav,.mp4,.mkv,.mov,.webm" hidden>
+        <h3>⬆️ Carica un file</h3>
+        <p class="muted small">Trascina qui un MP3, WAV, M4A o MP4, oppure clicca per sceglierlo.</p>
+      </label>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>I tuoi brani</h2>
+        <input id="search" type="search" placeholder="Cerca…">
+      </div>
+      <div id="songs" class="songs"></div>
+      <p id="empty" class="empty muted" hidden>Nessun brano ancora. Importane uno qui sopra 🎶</p>
+    </section>
+  </main>
+
+  <!-- STUDIO -->
+  <main id="view-studio" class="view" hidden>
+    <div class="studio-head">
+      <a href="#/" class="btn ghost">← Libreria</a>
+      <div class="titles">
+        <input id="s-title" class="title-input" placeholder="Titolo">
+        <input id="s-artist" class="artist-input" placeholder="Artista">
+      </div>
+      <span id="save-state" class="muted small"></span>
+    </div>
+
+    <div class="studio">
+      <section class="stage-wrap">
+        <div id="stage" class="stage">
+          <video id="video" playsinline muted preload="auto"></video>
+          <div class="stage-bg"></div>
+          <div class="lyrics" id="lyrics">
+            <div class="l prev" id="l-prev"></div>
+            <div class="l cur" id="l-cur"></div>
+            <div class="l next" id="l-next"></div>
+            <div class="l next2" id="l-next2"></div>
+          </div>
+          <div class="countdown" id="countdown" hidden></div>
+          <div class="busy" id="busy" hidden><div class="spinner"></div><span id="busy-text">Elaborazione…</span></div>
+          <button class="fs-btn" id="btn-fs" title="Schermo intero">⛶</button>
+        </div>
+        <audio id="audio" preload="auto"></audio>
+
+        <div class="transport card">
+          <button class="btn round primary" id="btn-play" title="Play/Pausa (spazio)">▶</button>
+          <span id="t-cur" class="mono">0:00</span>
+          <input id="seek" type="range" min="0" max="1000" value="0" class="seek">
+          <span id="t-dur" class="mono">0:00</span>
+          <input id="vol" type="range" min="0" max="1" step="0.01" value="1" class="vol" title="Volume">
+        </div>
+
+        <div class="card key-card">
+          <div class="key-head">
+            <div>
+              <h3>Tonalità</h3>
+              <p class="muted small">Cambia la tonalità senza modificare la velocità.</p>
+            </div>
+            <div class="key-value"><span id="key-val">0</span><small>semitoni</small></div>
+          </div>
+          <div class="key-row">
+            <button class="btn" id="key-down">−</button>
+            <input id="key" type="range" min="-12" max="12" step="1" value="0">
+            <button class="btn" id="key-up">+</button>
+            <button class="btn ghost" id="key-reset">Originale</button>
+          </div>
+          <div class="export-row">
+            <button class="btn primary" id="exp-mp3">Esporta MP3</button>
+            <button class="btn" id="exp-mp4">Esporta MP4</button>
+            <a class="btn ghost" id="exp-lrc">Scarica testo .lrc</a>
+          </div>
+        </div>
+      </section>
+
+      <section class="editor card">
+        <div class="tabs">
+          <button class="tab active" data-tab="sync">Sincronizza</button>
+          <button class="tab" data-tab="text">Testo</button>
+        </div>
+
+        <div class="tab-body" data-body="text" hidden>
+          <p class="muted small">Scrivi o incolla il testo, una riga per verso. Puoi anche importare un file .lrc già sincronizzato.</p>
+          <textarea id="lyrics-text" rows="16" placeholder="Nel blu dipinto di blu&#10;felice di stare lassù…"></textarea>
+          <div class="row">
+            <button class="btn primary" id="apply-text">Applica testo</button>
+            <label class="btn ghost">Importa .lrc<input type="file" id="lrc-file" accept=".lrc,.txt" hidden></label>
+          </div>
+        </div>
+
+        <div class="tab-body" data-body="sync">
+          <div class="sync-bar">
+            <button class="btn primary" id="btn-tap" title="Tasto INVIO">⏺ Tap (Invio)</button>
+            <button class="btn ghost" id="btn-sync-start">Ricomincia sync</button>
+            <div class="offset">
+              <span class="small muted">Sposta tutto</span>
+              <button class="btn sm" data-shift="-0.25">−0,25s</button>
+              <button class="btn sm" data-shift="0.25">+0,25s</button>
+            </div>
+          </div>
+          <p class="muted small hint">Premi <kbd>Play</kbd> e poi <kbd>Invio</kbd> (o "Tap") all'inizio di ogni verso. Clicca un orario per saltare lì.</p>
+          <ol id="lines" class="lines"></ol>
+          <button class="btn ghost add-line" id="add-line">+ Aggiungi verso</button>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="app.js" type="module"></script>
+</body>
+</html>

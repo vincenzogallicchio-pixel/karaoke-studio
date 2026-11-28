@@ -1,0 +1,13 @@
+services:
+  karaoke:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      - APP_PASSWORD=${APP_PASSWORD:-}
+      - MAX_UPLOAD_MB=300
+    volumes:
+      - karaoke-data:/data
+    restart: unless-stopped
+volumes:
+  karaoke-data:
