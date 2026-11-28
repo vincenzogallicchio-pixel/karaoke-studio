@@ -187,7 +187,7 @@ app.post('/api/import', wrap(async (req, res) => {
   const dir = path.join(SONGS_DIR, id);
   await fsp.mkdir(dir, { recursive: true });
   const args = ['--no-playlist', '--restrict-filenames', '-o', path.join(dir, 'source.%(ext)s'),
-    '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'it.*,en.*,orig', '--sub-format', 'vtt', '--convert-subs', 'vtt',
+    '--ignore-errors', '--sleep-subtitles', '1', '--write-info-json', '--write-subs', '--write-auto-subs', '--sub-langs', 'it,en,it-orig,en-orig', '--sub-format', 'vtt', '--convert-subs', 'vtt',
     '--max-filesize', `${MAX_UPLOAD_MB}M`,
     // YouTube needs a JS runtime to unlock the real audio/video formats: use this Node binary
     '--js-runtimes', `node:${process.execPath}`, '--remote-components', 'ejs:github'];
@@ -200,12 +200,19 @@ app.post('/api/import', wrap(async (req, res) => {
   if (cookieSrc) { await fsp.copyFile(cookieSrc, cookieTmp); args.push('--cookies', cookieTmp); }
   args.push(url);
   try {
-    await run(YTDLP, args);
+    // --ignore-errors: subtitle failures (e.g. HTTP 429 on captions) must not stop the media download
+    let log = '';
+    try { log = (await run(YTDLP, args)).err; } catch (e) { log = e.message; }
+    const got = (await fsp.readdir(dir)).some(f => /^source\.(mp3|mp4|m4a|webm|mkv|opus|ogg)$/.test(f));
+    if (!got) throw new Error(log);
   } catch (e) {
     await fsp.rm(dir, { recursive: true, force: true });
     const msg = e.message.split('\n').filter(l => /ERROR/.test(l)).join(' ');
     if (/Requested format is not available/i.test(msg)) {
       throw Object.assign(new Error('YouTube non ha fornito i formati audio/video (blocco anti-bot parziale). Riprova tra qualche minuto, aggiorna i cookie, oppure scarica il file e caricalo.'), { status: 502 });
+    }
+    if (/429|Too Many Requests/i.test(msg)) {
+      throw Object.assign(new Error('YouTube sta limitando le richieste dal server (troppe richieste). Aspetta 15-30 minuti e riprova, oppure carica il file a mano.'), { status: 429 });
     }
     if (/not a bot|Sign in to confirm/i.test(msg)) {
       throw Object.assign(new Error(cookieSrc
