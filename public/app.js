@@ -1,5 +1,5 @@
-import { PitchPlayer, renderMp3 } from './engine.js';
-import { recordKaraoke } from './karaoke-video.js';
+import { PitchPlayer, renderMp3, renderPcm } from './engine.js';
+import { recordKaraoke, canFastRender, fastRenderKaraoke } from './karaoke-video.js';
 // Karaoke Studio - frontend (vanilla JS, no build step)
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -210,27 +210,52 @@ function exportMp4() {
   location.href = `/api/songs/${song.id}/export?format=mp4&semitones=${n}`;
 }
 let recording = null;
+function downloadBlob(blob, name) {
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+}
 async function exportVideo() {
   if (!audio.buffer) return toast('Audio non ancora caricato', true);
   rebuildTimed();
   if (!timed.length && !confirm('Il testo non è sincronizzato: il video non mostrerà le parole. Continuare?')) return;
   const n = +$('#key').value;
   const btn = $('#exp-video');
-  try {
-    recording = recordKaraoke({
-      player: audio, timed, videoEl: song.hasVideo ? video : null,
-      meta: { title: song.title, artist: song.artist, semis: n },
-      onProgress: p => ($('#rec-text').textContent = `Registrazione video ${Math.round(p * 100)}% · tieni questa scheda aperta e in primo piano`),
-    });
-  } catch (e) { return toast(e.message, true); }
+  const meta = { title: song.title, artist: song.artist, semis: n };
+  const setText = t => ($('#rec-text').textContent = t);
   btn.disabled = true;
   $('#rec-bar').hidden = false;
   $('#stage').scrollIntoView({ block: 'center', behavior: 'smooth' });
+  audio.pause();
+
+  // 1) fast offline encoding (audio-only songs, browsers with WebCodecs)
+  if (!song.hasVideo && await canFastRender()) {
+    const ac = new AbortController();
+    recording = { cancel: () => ac.abort() };
+    try {
+      setText('Preparo l\'audio…');
+      const pcm = await renderPcm(audio.buffer, n, p => setText(`Preparo l'audio… ${Math.round(p * 100)}%`));
+      if (ac.signal.aborted) throw new Error('Annullato');
+      const blob = await fastRenderKaraoke({ pcm, timed, meta, signal: ac.signal, onProgress: p => setText(`Creo il video… ${Math.round(p * 100)}%`) });
+      downloadBlob(blob, exportName(n, 'mp4'));
+      toast('Video MP4 pronto ✓');
+      recording = null; btn.disabled = false; $('#rec-bar').hidden = true;
+      return;
+    } catch (e) {
+      recording = null;
+      if (e.message === 'Annullato') { btn.disabled = false; $('#rec-bar').hidden = true; return; }
+      console.warn('Fast render failed, falling back to real time', e);
+    }
+  }
+
+  // 2) fallback: real-time recording
   try {
+    recording = recordKaraoke({
+      player: audio, timed, videoEl: song.hasVideo ? video : null, meta,
+      onProgress: p => setText(`Registrazione video ${Math.round(p * 100)}% · tieni questa scheda aperta e in primo piano`),
+    });
     const { blob, ext } = await recording.promise;
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: exportName(n, ext) });
-    document.body.appendChild(a); a.click(); a.remove();
-    setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+    downloadBlob(blob, exportName(n, ext));
     toast(ext === 'mp4' ? 'Video MP4 pronto ✓' : 'Video pronto ✓ (formato WebM: il tuo browser non registra MP4)');
   } catch (e) { if (e.message !== 'Annullato') toast('Export video non riuscito: ' + e.message, true); }
   recording = null;

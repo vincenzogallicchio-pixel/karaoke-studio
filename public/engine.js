@@ -120,6 +120,26 @@ export class PitchPlayer extends EventTarget {
   }
 }
 
+// Render the whole song at a key shift to planar PCM (Float32 L/R).
+export async function renderPcm(buffer, semis, onProgress = () => {}) {
+  const st = new SoundTouch();
+  st.pitchSemitones = semis;
+  const filter = new SimpleFilter(new WebAudioBufferSource(buffer), st, () => {});
+  const total = buffer.length;
+  const L = new Float32Array(total + 16384), R = new Float32Array(total + 16384);
+  const CH = 16384, inter = new Float32Array(CH * 2);
+  let pos = 0, n, lastYield = performance.now();
+  while ((n = filter.extract(inter, CH)) > 0) {
+    n = Math.min(n, L.length - pos);
+    for (let i = 0; i < n; i++) { L[pos + i] = inter[2 * i]; R[pos + i] = inter[2 * i + 1]; }
+    pos += n;
+    if (n <= 0) break;
+    if (performance.now() - lastYield > 50) { onProgress(Math.min(1, pos / total)); await new Promise(r => setTimeout(r)); lastYield = performance.now(); }
+  }
+  onProgress(1);
+  return { L: L.subarray(0, pos), R: R.subarray(0, pos), sampleRate: buffer.sampleRate, length: pos };
+}
+
 // Render the whole song at a key shift and encode it to MP3, off the main UI as much as possible.
 export async function renderMp3(buffer, semis, onProgress = () => {}) {
   const { Mp3Encoder } = await import('./vendor/lamejs.js');

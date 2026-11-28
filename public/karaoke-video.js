@@ -53,7 +53,7 @@ function drawBackground(ctx, t, videoEl) {
   }
 }
 
-function drawFrame(ctx, t, timed, meta, videoEl) {
+export function drawFrame(ctx, t, timed, meta, videoEl) {
   drawBackground(ctx, t, videoEl);
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -178,4 +178,97 @@ export function recordKaraoke({ player, timed, meta, videoEl, onProgress }) {
     promise,
     cancel: () => { cancelled = true; player.pause(); done(); },
   };
+}
+
+// ---------- Fast path: offline encoding with WebCodecs (much faster than real time) ----------
+export async function canFastRender() {
+  if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined') return null;
+  const vids = [['avc1.4d0028', 'avc'], ['avc1.42001f', 'avc'], ['vp09.00.31.08', 'vp9']];
+  let video = null;
+  for (const [codec, mux] of vids) {
+    try {
+      const cfg = { codec, width: W, height: H, bitrate: 3_500_000, framerate: FPS };
+      if ((await VideoEncoder.isConfigSupported(cfg)).supported) { video = { cfg, mux }; break; }
+    } catch {}
+  }
+  if (!video) return null;
+  return { video };
+}
+
+async function pickAudio(sampleRate) {
+  const auds = [['mp4a.40.2', 'aac', sampleRate], ['opus', 'opus', 48000]];
+  for (const [codec, mux, sr] of auds) {
+    try {
+      const cfg = { codec, sampleRate: sr, numberOfChannels: 2, bitrate: 192_000 };
+      if ((await AudioEncoder.isConfigSupported(cfg)).supported) return { cfg, mux };
+    } catch {}
+  }
+  return null;
+}
+
+function resample(src, fromSr, toSr) {
+  if (fromSr === toSr) return src;
+  const ratio = fromSr / toSr, out = new Float32Array(Math.floor(src.length / ratio));
+  for (let i = 0; i < out.length; i++) {
+    const x = i * ratio, i0 = x | 0, f = x - i0;
+    out[i] = src[i0] * (1 - f) + (src[i0 + 1] ?? src[i0]) * f;
+  }
+  return out;
+}
+
+/**
+ * pcm: {L, R, sampleRate, length} already pitch-shifted. Returns Blob (video/mp4).
+ */
+export async function fastRenderKaraoke({ pcm, timed, meta, onProgress, signal }) {
+  const { Muxer, ArrayBufferTarget } = await import('./vendor/mp4-muxer.js');
+  const caps = await canFastRender();
+  const aud = await pickAudio(pcm.sampleRate);
+  if (!caps || !aud) throw new Error('fast-unsupported');
+  const duration = pcm.length / pcm.sampleRate;
+
+  const muxer = new Muxer({
+    target: new ArrayBufferTarget(),
+    video: { codec: caps.video.mux, width: W, height: H, frameRate: FPS },
+    audio: { codec: aud.mux, numberOfChannels: 2, sampleRate: aud.cfg.sampleRate },
+    fastStart: 'in-memory',
+    firstTimestampBehavior: 'offset',
+  });
+  let err = null;
+  const venc = new VideoEncoder({ output: (c, m) => muxer.addVideoChunk(c, m), error: e => (err = e) });
+  venc.configure({ ...caps.video.cfg, latencyMode: 'quality' });
+  const aenc = new AudioEncoder({ output: (c, m) => muxer.addAudioChunk(c, m), error: e => (err = e) });
+  aenc.configure(aud.cfg);
+
+  // audio: feed in 1s planar chunks
+  const sr = aud.cfg.sampleRate;
+  const L = resample(pcm.L, pcm.sampleRate, sr), R = resample(pcm.R, pcm.sampleRate, sr);
+  for (let off = 0; off < L.length; off += sr) {
+    const n = Math.min(sr, L.length - off);
+    const data = new Float32Array(n * 2);
+    data.set(L.subarray(off, off + n), 0); data.set(R.subarray(off, off + n), n);
+    const ad = new AudioData({ format: 'f32-planar', sampleRate: sr, numberOfFrames: n, numberOfChannels: 2, timestamp: Math.round(off / sr * 1e6), data });
+    aenc.encode(ad); ad.close();
+  }
+
+  // video: draw every frame on a canvas and encode
+  const canvas = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(W, H) : Object.assign(document.createElement('canvas'), { width: W, height: H });
+  const ctx = canvas.getContext('2d');
+  const frames = Math.ceil(duration * FPS);
+  let lastYield = performance.now();
+  for (let i = 0; i < frames; i++) {
+    if (signal?.aborted) { try { venc.close(); aenc.close(); } catch {} throw new Error('Annullato'); }
+    if (err) throw err;
+    const t = i / FPS;
+    drawFrame(ctx, t, timed, meta, null);
+    const frame = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / FPS) });
+    venc.encode(frame, { keyFrame: i % (FPS * 2) === 0 });
+    frame.close();
+    while (venc.encodeQueueSize > 8) await new Promise(r => setTimeout(r, 1));
+    if (performance.now() - lastYield > 60) { onProgress?.(i / frames); await new Promise(r => setTimeout(r)); lastYield = performance.now(); }
+  }
+  await venc.flush(); await aenc.flush();
+  if (err) throw err;
+  muxer.finalize();
+  onProgress?.(1);
+  return new Blob([muxer.target.buffer], { type: 'video/mp4' });
 }
